@@ -1,3 +1,14 @@
+# -*- coding: utf-8 -*-
+"""
+VINOX BR RANK GLORY — Guest Account Generator (OB55 / ME)
+Integrated with the GLORYSK7 web app (app.py).
+
+Public API used by the project:
+    from guest_generator import AccountGenerator, build_login_and_data_payloads
+    AccountGenerator.create_one(region=..., prefix=..., active_mode=True, callback=...)
+    AccountGenerator.generate_batch(count=4, region=..., prefix=..., active_mode=True, callback=...)
+"""
+
 import hmac
 import hashlib
 import requests
@@ -6,9 +17,11 @@ import random
 import json
 import time
 import os
+import sys
 import uuid
 import base64
 import re
+import socket
 import threading
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +32,22 @@ from Crypto.Util.Padding import pad
 import urllib3
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# Windows consoles default to cp1252 and crash on the superscript nicknames.
+try:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+# Force IPv4: the Garena endpoints are flaky over IPv6 on Windows.
+try:
+    import urllib3.util.connection as _xAyOuBu3CoNn
+    _xAyOuBu3CoNn.allowed_gai_family = lambda: socket.AF_INET
+except Exception:
+    pass
 
 xAyOuBcUrReNtDiR = os.path.dirname(os.path.abspath(__file__))
 xAyOuBaCcOuNtSfIlE = os.path.join(xAyOuBcUrReNtDiR, "accounts.json")
@@ -38,14 +67,32 @@ class xAyOuBcOnFiG:
     xAyOuBaPiBaSe = "https://100067.connect.garena.com"
     xAyOuBmAjOrBaSe = "https://loginbp.ppmainecoonghj.com"
     xAyOuBoNlYrEgIoN = "ME"
-    xAyOuBrEgIoNlAnG = {"ME": "ar"}
-    xAyOuBaLiAsEs = {"ME": ["ME"]}
+    xAyOuBrEgIoNlAnG = {
+        "ME": "ar", "BD": "bn", "IND": "hi", "PK": "ur", "SG": "en",
+        "ID": "id", "CIS": "ru", "TH": "th", "EU": "en", "US": "en",
+        "SAC": "es", "LK": "en", "VN": "vi", "BR": "pt", "NA": "en",
+    }
+    xAyOuBaLiAsEs = {
+        "ME": ["ME"], "BD": ["BD"], "IND": ["IND"], "PK": ["PK"], "SG": ["SG"],
+        "ID": ["ID"], "CIS": ["CIS"], "TH": ["TH"], "EU": ["EU"], "US": ["US"],
+        "SAC": ["SAC"], "LK": ["LK"], "VN": ["VN"], "BR": ["BR"], "NA": ["NA"],
+    }
+    xAyOuBrEgIoNaReAs = {
+        "ME": ("Dubai", "DU"), "BD": ("Dhaka", "C"), "IND": ("Mumbai", "A"),
+        "PK": ("Karachi", "A"), "SG": ("Singapore", "A"), "ID": ("Jakarta", "A"),
+        "CIS": ("Moscow", "A"), "TH": ("Bangkok", "A"), "EU": ("Berlin", "A"),
+        "US": ("New York", "A"), "SAC": ("Santiago", "A"), "LK": ("Colombo", "A"),
+        "VN": ("Hanoi", "A"), "BR": ("Sao Paulo", "A"), "NA": ("New York", "A"),
+    }
     xAyOuBbRaNd = "XcT xTeaM"
     xAyOuBpAsSwOrDpReFiX = "XcT_"
     xAyOuBnIcKpReFiX = "VINOX"
 
 def _xAyOuBoNlYmE(xAyOuBrEgIoN=None):
-    return "ME"
+    xAyOuBrEg = str(xAyOuBrEgIoN or "").strip().upper()
+    if xAyOuBrEg in xAyOuBcOnFiG.xAyOuBaLiAsEs:
+        return xAyOuBrEg
+    return xAyOuBcOnFiG.xAyOuBoNlYrEgIoN
 
 
 def _xAyOuBfAiLrEaSoN(xAyOuBsTeP, xAyOuBrEsPa=None, xAyOuBeXc=None):
@@ -99,6 +146,11 @@ _xAyOuBsUp = {'0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
 
 _xAyOuBsAvElOcK = threading.Lock()
 _xAyOuBvCcAcHe: Dict[str, Tuple[str, str, str, str]] = {}
+
+# Serialize guest registrations: Garena 429s when 4 workers register at once.
+_xAyOuBrEgLoCk = threading.Lock()
+_xAyOuBrEgStAtE = {"at": 0.0}
+_xAyOuBrEgGaP = 1.6
 
 def xAyOuBeNcOdEvArInT(xAyOuBna: int) -> bytes:
     if xAyOuBna < 0:
@@ -237,8 +289,9 @@ def _xAyOuBcHeCkVeRsIoN(xAyOuBrEgIoN: str = "ME") -> Tuple[str, str, str, str]:
     if xAyOuBrEg in _xAyOuBvCcAcHe:
         return _xAyOuBvCcAcHe[xAyOuBrEg]
     lang = xAyOuBcOnFiG.xAyOuBrEgIoNlAnG.get(xAyOuBrEg, "ar")
+    xAyOuBaPpVeR = "2.133.1" if xAyOuBrEg == "IND" else xAyOuBcOnFiG.xAyOuBgAmEvErSiOn
     xAyOuBuRla = (
-        f"https://version.ggwhitehawk.com/live/ver.php?version={xAyOuBcOnFiG.xAyOuBgAmEvErSiOn}&lang={lang}"
+        f"https://version.ggwhitehawk.com/live/ver.php?version={xAyOuBaPpVeR}&lang={lang}"
         f"&device=android&channel=android&appstore=googleplay&region={xAyOuBrEg}"
         f"&whitelist_version=1.3.0&whitelist_sp_version=1.0.0"
     )
@@ -249,14 +302,14 @@ def _xAyOuBcHeCkVeRsIoN(xAyOuBrEgIoN: str = "ME") -> Tuple[str, str, str, str]:
             xAyOuBsU = (xAyOuBj.get("server_url") or "").strip().rstrip("/")
             if xAyOuBsU:
                 xAyOuBrEl = xAyOuBj.get("latest_release_version") or xAyOuBcOnFiG.xAyOuBrElEaSeVeR
-                xAyOuBrV = xAyOuBj.get("remote_version") or xAyOuBcOnFiG.xAyOuBgAmEvErSiOn
+                xAyOuBrV = xAyOuBj.get("remote_version") or xAyOuBaPpVeR
                 xAyOuBgOpS = [xAyOuBu.strip().rstrip("/") for xAyOuBu in xAyOuBj.get("gop_url", "").split(";") if xAyOuBu.strip()]
                 xAyOuBgOp1 = xAyOuBgOpS[0] if xAyOuBgOpS else xAyOuBcOnFiG.xAyOuBaPiBaSe
                 _xAyOuBvCcAcHe[xAyOuBrEg] = (xAyOuBrEl, xAyOuBrV, xAyOuBsU, xAyOuBgOp1)
                 return _xAyOuBvCcAcHe[xAyOuBrEg]
     except Exception:
         pass
-    _xAyOuBvCcAcHe[xAyOuBrEg] = (xAyOuBcOnFiG.xAyOuBrElEaSeVeR, xAyOuBcOnFiG.xAyOuBgAmEvErSiOn, xAyOuBcOnFiG.xAyOuBmAjOrBaSe, xAyOuBcOnFiG.xAyOuBaPiBaSe)
+    _xAyOuBvCcAcHe[xAyOuBrEg] = (xAyOuBcOnFiG.xAyOuBrElEaSeVeR, xAyOuBaPpVeR, xAyOuBcOnFiG.xAyOuBmAjOrBaSe, xAyOuBcOnFiG.xAyOuBaPiBaSe)
     return _xAyOuBvCcAcHe[xAyOuBrEg]
 
 def _xAyOuBrAnDoMiP(xAyOuBrEgIoN: str = "ME") -> str:
@@ -264,8 +317,10 @@ def _xAyOuBrAnDoMiP(xAyOuBrEgIoN: str = "ME") -> str:
     return f"{xAyOuBaa}.{xAyOuBb}.{random.randint(1, 254)}.{random.randint(2, 253)}"
 
 def _xAyOuBrAnDoMuA(xAyOuBrEgIoN: str = "ME", xAyOuBaPpV: str = xAyOuBcOnFiG.xAyOuBgAmEvErSiOn) -> str:
+    xAyOuBrEg = _xAyOuBoNlYmE(xAyOuBrEgIoN)
+    xAyOuBlAnG = xAyOuBcOnFiG.xAyOuBrEgIoNlAnG.get(xAyOuBrEg, "ar")
     xAyOuBdEv = random.choice(["SM-A057F", "SM-A546B", "Xiaomi Redmi Note 12"])
-    return f"GarenaMSDK/4.0.44({xAyOuBdEv} ;Android 13;ar;ME;app {xAyOuBaPpV} 2019118525;)"
+    return f"GarenaMSDK/4.0.44({xAyOuBdEv} ;Android 13;{xAyOuBlAnG};{xAyOuBrEg};app {xAyOuBaPpV} 2019118525;)"
 
 def xAyOuBbUiLdLoGiNaNdDaTaPaYlOaDs(
     xAyOuBaCcEsStOkEn: str, xAyOuBoPeNiDa: str, xAyOuBpLaTfOrM: Any = 4, xAyOuBgAmEvErSiOna: str = xAyOuBcOnFiG.xAyOuBgAmEvErSiOn,
@@ -273,6 +328,8 @@ def xAyOuBbUiLdLoGiNaNdDaTaPaYlOaDs(
     xAyOuBdEvIcEiD: Optional[str] = None, xAyOuBdEvIcEpRoFiLe: Optional[Dict[str, Any]] = None
 ) -> Tuple[bytes, bytes]:
     xAyOuBrEg = _xAyOuBoNlYmE(xAyOuBrEgIoN)
+    xAyOuBlAnG = str(xAyOuBlAnGcOdE or xAyOuBcOnFiG.xAyOuBrEgIoNlAnG.get(xAyOuBrEg, "en")).strip() or "en"
+    xAyOuBaReA = xAyOuBcOnFiG.xAyOuBrEgIoNaReAs.get(xAyOuBrEg, ("Dubai", "DU"))
     xAyOuBtS = datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%d %H:%M:%S")
     xAyOuBrAnDiP = xAyOuBcLiEnTiP or _xAyOuBrAnDoMiP(xAyOuBrEg)
     xAyOuBrAnDaDiD = xAyOuBdEvIcEiD or f"Google|{uuid.uuid4()}"
@@ -284,8 +341,8 @@ def xAyOuBbUiLdLoGiNaNdDaTaPaYlOaDs(
             12: 1610, 13: 720, 14: "272", 15: "ARM64 FP ASIMD AES | 5606 | 8",
             16: 7659, 17: "Adreno (TM) 610",
             18: "OpenGL ES 3.2 V@0615.98 (GIT@0c393b63cf, I94e2bd5684, 1746191168) (Date:05/02/25)",
-            19: xAyOuBrAnDaDiD, 20: xAyOuBrAnDiP, 21: "en", 22: str(xAyOuBoPeNiDa), 23: "8",
-            24: "Handheld", 25: "samsung SM-A057F", 26: "ME", 29: str(xAyOuBaCcEsStOkEn),
+            19: xAyOuBrAnDaDiD, 20: xAyOuBrAnDiP, 21: xAyOuBlAnG, 22: str(xAyOuBoPeNiDa), 23: "8",
+            24: "Handheld", 25: "samsung SM-A057F", 26: xAyOuBrEg, 29: str(xAyOuBaCcEsStOkEn),
             30: 1, 41: "airtel", 42: "2G", 57: "7428b253defc164018c604a1ebbfebdf",
             60: 105308, 61: 77339, 62: 2425, 64: 77467, 65: 105308, 66: 77467, 67: 105308,
             73: 2,
@@ -293,13 +350,22 @@ def xAyOuBbUiLdLoGiNaNdDaTaPaYlOaDs(
             76: 1,
             77: "b8e0cd5e295eee42f5860d3c86e483dd|/data/app/~~vedwAbbHwtiShSYZg7WYSg==/com.dts.freefireme-wUl0d9zHDdl9ByuesHW2xQ==/base.apk",
             78: 3, 79: 2, 81: "64", 83: "2019121229", 85: 3, 86: "OpenGLES2",
-            87: 4095, 88: 8, 90: "Dubai", 91: "DU", 92: 8275, 93: "android",
+            87: 4095, 88: 8, 90: xAyOuBaReA[0], 91: xAyOuBaReA[1], 92: 8275, 93: "android",
             94: "KqsHTykz1XBsfccARJSxYfdKw6dK6AInm/WiC1b9HlKGY07MKTY1Ox4IlqPSh0HL7zhh8rOXQaA5iQO8RQnaFYqWqVMogItwQCHAtpYtwIyhWJzQ",
             95: 111207, 96: '{"cur_rate":[60,90,120],"support_etc2":false}', 97: 1, 99: "4", 100: "4",
             102: bytes.fromhex("4a00124f025c0f0231"), 103: 1, 104: 44246, 105: 1,
             106: "https://dl.aw.freefiremobile.com/live/ABHotUpdates/|https://core-aw.freefiremobile.com/live/ABHotUpdates/|ac2c27398b1d5d95a4b6b6e04fa94066",
             107: "1.7808b26c4b1c200c",
         })
+    if isinstance(xAyOuBdEvIcEpRoFiLe, dict):
+        if xAyOuBdEvIcEpRoFiLe.get("system_software"):
+            xAyOuBcOrE[8] = str(xAyOuBdEvIcEpRoFiLe["system_software"])
+        if xAyOuBdEvIcEpRoFiLe.get("gpu_renderer"):
+            xAyOuBcOrE[17] = str(xAyOuBdEvIcEpRoFiLe["gpu_renderer"])
+        if xAyOuBdEvIcEpRoFiLe.get("gpu_version"):
+            xAyOuBcOrE[18] = str(xAyOuBdEvIcEpRoFiLe["gpu_version"])
+        if xAyOuBdEvIcEpRoFiLe.get("model"):
+            xAyOuBcOrE[25] = str(xAyOuBdEvIcEpRoFiLe["model"])
     xAyOuBeNc = xAyOuBeNcRyPtAeS(xAyOuBcReAtEpRoTo(xAyOuBcOrE))
     return xAyOuBeNc, xAyOuBeNc
 
@@ -407,11 +473,15 @@ def _xAyOuBsAvEaCcOuNtReCoRd(xAyOuBrEcOrD: dict, xAyOuBdEvEnTrY: dict, xAyOuBuId
 class xAyOuBaCcOuNtGeNeRaToR:
     xAyOuBlAsTeRrOr: str = ""
     xAyOuBlAsTsTeP: str = ""
+    last_error: str = ""
+    last_step: str = ""
 
     @classmethod
     def _xAyOuBfAiL(cls, xAyOuBsTeP, xAyOuBrEsPa=None, xAyOuBeXc=None):
         cls.xAyOuBlAsTsTeP = xAyOuBsTeP
-        cls.last_error = _xAyOuBfAiLrEaSoN(xAyOuBsTeP, xAyOuBrEsPa=xAyOuBrEsPa, xAyOuBeXc=xAyOuBeXc)
+        cls.last_step = xAyOuBsTeP
+        cls.xAyOuBlAsTeRrOr = _xAyOuBfAiLrEaSoN(xAyOuBsTeP, xAyOuBrEsPa=xAyOuBrEsPa, xAyOuBeXc=xAyOuBeXc)
+        cls.last_error = cls.xAyOuBlAsTeRrOr
         print(f"[GEN FAIL] {cls.last_error}", flush=True)
         return None
 
@@ -424,6 +494,7 @@ class xAyOuBaCcOuNtGeNeRaToR:
         xAyOuBcUsToMpAsSwOrD: Optional[str] = None,
         xAyOuBoUtPuTfIlEnAmE: Optional[str] = None,
         xAyOuBaCtIvEmOdE: bool = True,
+        xAyOuBcAlLbAcK=None,
     ) -> Optional[Dict[str, Any]]:
         xAyOuBrEg = _xAyOuBoNlYmE(xAyOuBrEgIoN)
         xAyOuBlAnGrEg = xAyOuBcOnFiG.xAyOuBrEgIoNlAnG.get(xAyOuBrEg, "ar")
@@ -432,6 +503,13 @@ class xAyOuBaCcOuNtGeNeRaToR:
         xAyOuBcLiEnTvEr = xAyOuBrEmOtEv or xAyOuBcOnFiG.xAyOuBgAmEvErSiOn
         xAyOuBsEsS = xAyOuBsEsSiOn or _xAyOuBmAkEsEsSiOn()
         xAyOuBoWnSeSsIoN = xAyOuBsEsSiOn is None
+
+        def xAyOuBeMiT(xAyOuBmSg):
+            if xAyOuBcAlLbAcK:
+                try:
+                    xAyOuBcAlLbAcK(str(xAyOuBmSg))
+                except Exception:
+                    pass
 
         try:
             xAyOuBdIgItS = "".join(random.choice(string.digits) for _ in range(6))
@@ -454,7 +532,13 @@ class xAyOuBaCcOuNtGeNeRaToR:
                 "Authorization": f"Signature {hmac.new(xAyOuBcOnFiG.xAyOuBaPiSeCrEtKeY.encode(), xAyOuBrEgPaYlOaD.encode(), hashlib.sha256).hexdigest()}",
             }
             xAyOuBuIda = None
+            xAyOuBeMiT(f"[VINOX] Registering guest account ({xAyOuBrEg})...")
             for _xAyOuBaTt in range(3):
+                with _xAyOuBrEgLoCk:
+                    xAyOuBwAiT = _xAyOuBrEgStAtE["at"] + _xAyOuBrEgGaP + random.uniform(0.05, 0.35) - time.time()
+                    if xAyOuBwAiT > 0:
+                        time.sleep(xAyOuBwAiT)
+                    _xAyOuBrEgStAtE["at"] = time.time()
                 xAyOuBr = xAyOuBsEsS.post(f"{xAyOuBaPiBaSea}/api/v2/oauth/guest:register", headers=xAyOuBrH, data=xAyOuBrEgPaYlOaD, timeout=30, verify=False)
                 if xAyOuBr.status_code == 200:
                     xAyOuBj = xAyOuBr.json()
@@ -463,11 +547,15 @@ class xAyOuBaCcOuNtGeNeRaToR:
                         break
                     return cls._xAyOuBfAiL("guest:register", xAyOuBrEsPa=xAyOuBr)
                 if xAyOuBr.status_code in (429, 500, 502, 503):
+                    with _xAyOuBrEgLoCk:
+                        _xAyOuBrEgStAtE["at"] = max(_xAyOuBrEgStAtE["at"], time.time() + 4.0)
+                    xAyOuBeMiT(f"[VINOX] guest:register HTTP {xAyOuBr.status_code}, retrying...")
                     time.sleep(1.0 * (_xAyOuBaTt + 1))
                     continue
                 return cls._xAyOuBfAiL("guest:register", xAyOuBrEsPa=xAyOuBr)
             if not xAyOuBuIda:
                 return cls._xAyOuBfAiL("guest:register: no uid after 3 attempts")
+            xAyOuBeMiT(f"[VINOX] Guest UID {xAyOuBuIda} registered")
 
             xAyOuBtOkPaYlOaD = (
                 '{"client_id":100067,"client_secret":"%s","client_type":2,'
@@ -491,6 +579,7 @@ class xAyOuBaCcOuNtGeNeRaToR:
             xAyOuBj = xAyOuBr.json()
             xAyOuBaCcEsStOkEn = xAyOuBj["data"]["access_token"]
             xAyOuBoPeNiDa = xAyOuBj["data"]["open_id"]
+            xAyOuBeMiT(f"[VINOX] Access token granted (open_id {xAyOuBoPeNiDa})")
 
             xAyOuBf14 = bytes(ord(xAyOuBc) ^ xAyOuBkEyStReAm[xAyOuBi % 32] for xAyOuBi, xAyOuBc in enumerate(xAyOuBoPeNiDa))
             xAyOuBmReGpRoTo = xAyOuBcReAtEpRoTo({
@@ -510,6 +599,7 @@ class xAyOuBaCcOuNtGeNeRaToR:
             xAyOuBr = xAyOuBsEsS.post(f"{xAyOuBmAjOrBaSea}/MajorRegister", headers=xAyOuBmH, data=xAyOuBeNcRyPtAeS(xAyOuBmReGpRoTo), timeout=30, verify=False)
             if xAyOuBr.status_code != 200:
                 return cls._xAyOuBfAiL("MajorRegister", xAyOuBrEsPa=xAyOuBr)
+            xAyOuBeMiT(f"[VINOX] MajorRegister OK ({name})")
 
             xAyOuBuSeDiP = _xAyOuBrAnDoMiP(xAyOuBrEg)
             xAyOuBeNcLoGiN, _ = xAyOuBbUiLdLoGiNaNdDaTaPaYlOaDs(
@@ -549,7 +639,7 @@ class xAyOuBaCcOuNtGeNeRaToR:
                         xAyOuBcHoSeN = xAyOuBrEgTrY
                         break
                 if not xAyOuBcHoSeN:
-                    return cls._xAyOuBfAiL("ChooseRegion: ME rejected by login server")
+                    return cls._xAyOuBfAiL(f"ChooseRegion: {xAyOuBrEg} rejected by login server")
                 time.sleep(0.15)
                 xAyOuBr2 = xAyOuBsEsS.post(f"{xAyOuBmAjOrBaSea}/MajorLogin", headers=xAyOuBmH, data=xAyOuBeNcLoGiN, timeout=30, verify=False)
                 xAyOuBp2 = _xAyOuBeXtRaCtMaJoRlOgIn(xAyOuBr2.content) if xAyOuBr2.status_code == 200 else None
@@ -568,6 +658,8 @@ class xAyOuBaCcOuNtGeNeRaToR:
             if not xAyOuBsUrL.startswith(("http://", "https://")):
                 xAyOuBsUrL = "https://" + xAyOuBsUrL
             xAyOuBsUrL = xAyOuBsUrL.rstrip("/")
+            if xAyOuBrEg == "IND" and ("client.ind.freefiremobile.com" in xAyOuBsUrL or "ppmainecoonghj.com" in xAyOuBsUrL):
+                xAyOuBsUrL = "https://clientbp.freefireind.in"
 
             xAyOuBgLdHdR = dict(xAyOuBmH)
             xAyOuBgLdHdR["Authorization"] = f"Bearer {xAyOuBtOkEn}"
@@ -588,6 +680,7 @@ class xAyOuBaCcOuNtGeNeRaToR:
 
             xAyOuBlEvEl = int(xAyOuBlD.get(6, 1) or 1)
             xAyOuBeXp = int(xAyOuBlD.get(7, 0) or 0)
+            xAyOuBeMiT(f"[VINOX] GetLoginData OK (level {xAyOuBlEvEl}, exp {xAyOuBeXp})")
             xAyOuBaCcId = xAyOuBaCcId or xAyOuBlD.get(1) or xAyOuBlD.get(5)
             if not xAyOuBaCcId:
                 try:
@@ -617,6 +710,7 @@ class xAyOuBaCcOuNtGeNeRaToR:
                 "region": xAyOuBrEg,
                 "level": xAyOuBlEvEl,
                 "exp": xAyOuBeXp,
+                "likes": 0,
                 "ip": xAyOuBuSeDiP,
                 "device_id": xAyOuBdEvId,
                 "jwt_token": xAyOuBtOkEn,
@@ -626,11 +720,14 @@ class xAyOuBaCcOuNtGeNeRaToR:
                 "server_time": xAyOuBsErVeRtS,
                 "aes_ak": xAyOuBaEsAkHeX,
                 "iv_i": xAyOuBiViHeX,
-                "functional_addrs": xAyOuBfUnCaDdRs,
-                "informational_addrs": xAyOuBiNfOaDdRs,
+                "functional_addrs": "" if xAyOuBrEg == "IND" else xAyOuBfUnCaDdRs,
+                "informational_addrs": "" if xAyOuBrEg == "IND" else xAyOuBiNfOaDdRs,
                 "activation": xAyOuBaCtIvAtIoN,
                 "activated": bool(xAyOuBaCtIvEmOdE),
                 "status": "ACTIVE" if xAyOuBaCtIvEmOdE else "NON-ACTIVE",
+                "password_source": "custom" if xAyOuBcUsToMpAsSwOrD else "generated",
+                "bio": None,
+                "bio_status": bool(xAyOuBaCtIvAtIoN.get("bio")),
                 "date_created": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             }
             xAyOuBdEvEnTrY = {
@@ -639,9 +736,11 @@ class xAyOuBaCcOuNtGeNeRaToR:
                 "brand": "samsung",
                 "model": "samsung SM-A057F",
                 "gpu_renderer": "Mali-G57 MC2",
+                "gpu_version": "OpenGL ES 3.2",
                 "system_software": "Android OS 13 / API-33",
             }
             _xAyOuBsAvEaCcOuNtReCoRd(xAyOuBrEcOrD, xAyOuBdEvEnTrY, str(xAyOuBuIda), xAyOuBoPeNiDa, xAyOuBoUtPuTfIlEnAmE=xAyOuBoUtPuTfIlEnAmE)
+            xAyOuBeMiT(f"[VINOX] Account ready: {name} | UID {xAyOuBuIda} | Lv.{xAyOuBlEvEl}")
             return xAyOuBrEcOrD
         except Exception as xAyOuBe:
             return cls._xAyOuBfAiL("create_one", xAyOuBeXc=xAyOuBe)
@@ -683,7 +782,12 @@ class xAyOuBaCcOuNtGeNeRaToR:
                         return
                     xAyOuBaTtEmPtS["n"] += 1
                     xAyOuBaTt = xAyOuBaTtEmPtS["n"]
-                xAyOuBaCc = cls.xAyOuBcReAtEoNe(xAyOuBrEgIoN=xAyOuBrEgIoN, xAyOuBpReFiX=xAyOuBpReFiX, xAyOuBaCtIvEmOdE=xAyOuBaCtIvEmOdE)
+                xAyOuBaCc = cls.xAyOuBcReAtEoNe(
+                    xAyOuBrEgIoN=xAyOuBrEgIoN,
+                    xAyOuBpReFiX=xAyOuBpReFiX,
+                    xAyOuBaCtIvEmOdE=xAyOuBaCtIvEmOdE,
+                    xAyOuBcAlLbAcK=xAyOuBcAlLbAcK,
+                )
                 if xAyOuBaCc:
                     with xAyOuBlOcK:
                         if len(xAyOuBrEsUlTs) >= xAyOuBcOuNt:
@@ -720,7 +824,104 @@ class xAyOuBaCcOuNtGeNeRaToR:
                 )
         return xAyOuBrEsUlTs
 
+    # ---------- Public API (used by app.py / GLORYSK7) ----------
+    @classmethod
+    def create_one(
+        cls,
+        region: str = "ME",
+        prefix: str = "VINOX",
+        session: Optional[requests.Session] = None,
+        custom_password: Optional[str] = None,
+        output_filename: Optional[str] = None,
+        active_mode: bool = True,
+        callback=None,
+    ) -> Optional[Dict[str, Any]]:
+        """Create one guest account (Active mode by default)."""
+        return cls.xAyOuBcReAtEoNe(
+            xAyOuBrEgIoN=region,
+            xAyOuBpReFiX=prefix,
+            xAyOuBsEsSiOn=session,
+            xAyOuBcUsToMpAsSwOrD=custom_password,
+            xAyOuBoUtPuTfIlEnAmE=output_filename,
+            xAyOuBaCtIvEmOdE=active_mode,
+            xAyOuBcAlLbAcK=callback,
+        )
+
+    @classmethod
+    def generate_batch(
+        cls,
+        count: int = 4,
+        region: str = "ME",
+        prefix: str = "VINOX",
+        active_mode: bool = True,
+        callback=None,
+        max_attempts: Optional[int] = None,
+        timeout_seconds: float = 240.0,
+    ) -> List[Dict[str, Any]]:
+        """Create `count` accounts concurrently (max 4 workers)."""
+        return cls.xAyOuBgEnErAtEbAtCh(
+            xAyOuBcOuNt=count,
+            xAyOuBrEgIoN=region,
+            xAyOuBpReFiX=prefix,
+            xAyOuBaCtIvEmOdE=active_mode,
+            xAyOuBcAlLbAcK=callback,
+            xAyOuBmAxAtTeMpTs=max_attempts,
+            xAyOuBtImEoUtSeCoNdS=timeout_seconds,
+        )
+
+
+# ---------- Public aliases ----------
+AccountGenerator = xAyOuBaCcOuNtGeNeRaToR
+GuestGenerator = xAyOuBaCcOuNtGeNeRaToR
+create_proto = xAyOuBcReAtEpRoTo
+encode_varint = xAyOuBeNcOdEvArInT
+decode_varint = xAyOuBdEcOdEvArInT
+encrypt_aes = xAyOuBeNcRyPtAeS
+parse_protobuf = _xAyOuBdEcOdEpB
+
+
+def build_login_and_data_payloads(
+    access_token: str,
+    open_id: str,
+    platform: Any = 4,
+    game_version: str = xAyOuBcOnFiG.xAyOuBgAmEvErSiOn,
+    lang_code: str = "en",
+    region: str = "ME",
+    client_ip: Optional[str] = None,
+    device_id: Optional[str] = None,
+    device_profile: Optional[Dict[str, Any]] = None,
+) -> Tuple[bytes, bytes]:
+    """MajorLogin + GetLoginData payloads (app.py compatible signature)."""
+    return xAyOuBbUiLdLoGiNaNdDaTaPaYlOaDs(
+        access_token,
+        open_id,
+        platform,
+        game_version,
+        lang_code,
+        region,
+        client_ip,
+        device_id,
+        device_profile,
+    )
+
+
+def fetch_version_config(region: str = "ME", session: Optional[requests.Session] = None) -> Tuple[str, str, str, str, str]:
+    """Returns (release_version, remote_version, login_url, gop_url, app_version)."""
+    release, remote, login_url, gop_url = _xAyOuBcHeCkVeRsIoN(region)
+    return release, remote, login_url, gop_url, remote or xAyOuBcOnFiG.xAyOuBgAmEvErSiOn
+
+
 if __name__ == "__main__":
-    print("        XcT x TeaM  GENERATOR")
-    xAyOuBrEs = xAyOuBaCcOuNtGeNeRaToR.xAyOuBgEnErAtEbAtCh(xAyOuBcOuNt=4, xAyOuBrEgIoN="ME", xAyOuBpReFiX="VINOX", xAyOuBcAlLbAcK=print)
-    print(f" CoMpLeTeD : {len(xAyOuBrEs)} aCcOuNTs.")
+    print("=" * 60)
+    print("  VINOX BR RANK GLORY — GUEST ACCOUNT GENERATOR")
+    print("=" * 60)
+
+    def _xAyOuBpRiNt(xAyOuBmSg):
+        print(f"[*] {xAyOuBmSg}", flush=True)
+
+    xAyOuBrEs = AccountGenerator.generate_batch(
+        count=4, region="ME", prefix="VINOX", active_mode=True, callback=_xAyOuBpRiNt
+    )
+    print(f"\nCompleted! Generated {len(xAyOuBrEs)} accounts.")
+    for xAyOuBaa in xAyOuBrEs:
+        print(f"UID: {xAyOuBaa['uid']} | Password: {xAyOuBaa['password']} | Name: {xAyOuBaa['name']}")
